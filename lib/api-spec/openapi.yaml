@@ -10,6 +10,28 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: Auth
+    description: Browser and mobile authentication endpoints.
+  - name: Profile
+    description: Student profile management
+  - name: Groups
+    description: Study group management
+  - name: Messages
+    description: Group chat
+  - name: Resources
+    description: Shared notes and resources
+  - name: Tasks
+    description: Study planner tasks
+  - name: Pomodoro
+    description: Pomodoro focus sessions
+  - name: Sessions
+    description: Virtual study room session attendance
+  - name: Analytics
+    description: Progress tracking
+  - name: Gamification
+    description: Leaderboard and achievements
+  - name: Admin
+    description: Admin dashboard
 paths:
   /healthz:
     get:
@@ -24,7 +46,683 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /auth/user:
+    get:
+      tags: [Auth]
+      operationId: getCurrentAuthUser
+      summary: Get the currently authenticated user
+      parameters:
+        - $ref: '#/components/parameters/AuthorizationSessionHeader'
+        - $ref: '#/components/parameters/SessionCookie'
+      responses:
+        '200':
+          description: Auth status resolved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthUserEnvelope'
+  /login:
+    get:
+      tags: [Auth]
+      operationId: beginBrowserLogin
+      summary: Start the browser OIDC login flow
+      parameters:
+        - name: returnTo
+          in: query
+          required: false
+          description: Relative path to redirect to after login (must start with `/`). Defaults to `/`.
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect to the OIDC authorization endpoint.
+  /callback:
+    get:
+      tags: [Auth]
+      operationId: handleBrowserLoginCallback
+      summary: Complete the browser OIDC login flow
+      parameters:
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: iss
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uri
+      responses:
+        '302':
+          description: Redirect to the `returnTo` path on success (defaults to `/`) or `/api/login` on failure.
+  /logout:
+    get:
+      tags: [Auth]
+      operationId: logoutBrowserSession
+      summary: Clear the session and begin OIDC logout
+      parameters:
+        - $ref: '#/components/parameters/AuthorizationSessionHeader'
+        - $ref: '#/components/parameters/SessionCookie'
+      responses:
+        '302':
+          description: Redirect to the OIDC provider logout URL.
+  /mobile-auth/token-exchange:
+    post:
+      tags: [Auth]
+      operationId: exchangeMobileAuthorizationCode
+      summary: Exchange a mobile OIDC code for a session token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MobileTokenExchangeRequest'
+      responses:
+        '200':
+          description: Session created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MobileTokenExchangeSuccess'
+        '400':
+          description: Missing or invalid required fields.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          description: Token did not contain usable claims.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '500':
+          description: Token exchange failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /mobile-auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logoutMobileSession
+      summary: Delete a mobile session token
+      parameters:
+        - $ref: '#/components/parameters/AuthorizationSessionHeader'
+      responses:
+        '200':
+          description: Logout processed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogoutSuccess'
+
+  /profile:
+    get:
+      tags: [Profile]
+      operationId: getMyProfile
+      summary: Get the current user's profile (creates default if missing)
+      responses:
+        "200":
+          description: Profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+    patch:
+      tags: [Profile]
+      operationId: updateMyProfile
+      summary: Update the current user's profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProfileUpdate"
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+
+  /groups:
+    get:
+      tags: [Groups]
+      operationId: listGroups
+      summary: List/search/filter study groups
+      parameters:
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: subject
+          in: query
+          schema: { type: string }
+        - name: difficulty
+          in: query
+          schema: { $ref: "#/components/schemas/Difficulty" }
+        - name: mine
+          in: query
+          description: Only groups the current user is a member of
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: List of groups
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/StudyGroup" }
+    post:
+      tags: [Groups]
+      operationId: createGroup
+      summary: Create a study group
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudyGroupInput"
+      responses:
+        "201":
+          description: Created group
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudyGroup"
+
+  /groups/trending:
+    get:
+      tags: [Groups]
+      operationId: listTrendingGroups
+      summary: Groups with the most members/activity
+      responses:
+        "200":
+          description: Trending groups
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/StudyGroup" }
+
+  /groups/recommended:
+    get:
+      tags: [Groups]
+      operationId: listRecommendedGroups
+      summary: Groups recommended for the current user (matching subjects/skills)
+      responses:
+        "200":
+          description: Recommended groups
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/StudyGroup" }
+
+  /groups/{id}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      tags: [Groups]
+      operationId: getGroup
+      summary: Get a study group by id
+      responses:
+        "200":
+          description: Group
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudyGroup" }
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    patch:
+      tags: [Groups]
+      operationId: updateGroup
+      summary: Update a study group (owner only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StudyGroupUpdate" }
+      responses:
+        "200":
+          description: Updated group
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudyGroup" }
+    delete:
+      tags: [Groups]
+      operationId: deleteGroup
+      summary: Delete a study group (owner only)
+      responses:
+        "204":
+          description: Deleted
+
+  /groups/{id}/join:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    post:
+      tags: [Groups]
+      operationId: joinGroup
+      summary: Join a study group
+      responses:
+        "200":
+          description: Membership
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GroupMember" }
+
+  /groups/{id}/leave:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    post:
+      tags: [Groups]
+      operationId: leaveGroup
+      summary: Leave a study group
+      responses:
+        "204":
+          description: Left group
+
+  /groups/{id}/members:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      tags: [Groups]
+      operationId: listGroupMembers
+      summary: List members of a group
+      responses:
+        "200":
+          description: Members
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/GroupMember" }
+
+  /groups/{id}/messages:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      tags: [Messages]
+      operationId: listGroupMessages
+      summary: List chat messages for a group
+      responses:
+        "200":
+          description: Messages
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Message" }
+    post:
+      tags: [Messages]
+      operationId: createGroupMessage
+      summary: Send a chat message to a group
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MessageInput" }
+      responses:
+        "201":
+          description: Created message
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+
+  /groups/{id}/resources:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      tags: [Resources]
+      operationId: listGroupResources
+      summary: List shared resources for a group
+      responses:
+        "200":
+          description: Resources
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Resource" }
+    post:
+      tags: [Resources]
+      operationId: createGroupResource
+      summary: Share a resource (link or note) with a group
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ResourceInput" }
+      responses:
+        "201":
+          description: Created resource
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Resource" }
+
+  /resources/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    delete:
+      tags: [Resources]
+      operationId: deleteResource
+      summary: Delete a shared resource (owner only)
+      responses:
+        "204":
+          description: Deleted
+
+  /groups/{id}/sessions/start:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    post:
+      tags: [Sessions]
+      operationId: startStudySession
+      summary: Start (check in to) a virtual study room session
+      responses:
+        "201":
+          description: Active session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudySession" }
+
+  /groups/{id}/sessions/end:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    post:
+      tags: [Sessions]
+      operationId: endStudySession
+      summary: End (check out of) a virtual study room session
+      responses:
+        "200":
+          description: Closed session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudySession" }
+
+  /groups/{id}/sessions:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      tags: [Sessions]
+      operationId: listGroupSessions
+      summary: List recent sessions for a group (with active participants)
+      responses:
+        "200":
+          description: Sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/StudySession" }
+
+  /tasks:
+    get:
+      tags: [Tasks]
+      operationId: listTasks
+      summary: List the current user's planner tasks
+      parameters:
+        - name: timeframe
+          in: query
+          description: Filter by daily/weekly/all
+          schema:
+            type: string
+            enum: [daily, weekly, all]
+      responses:
+        "200":
+          description: Tasks
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Task" }
+    post:
+      tags: [Tasks]
+      operationId: createTask
+      summary: Create a planner task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TaskInput" }
+      responses:
+        "201":
+          description: Created task
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+
+  /tasks/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    patch:
+      tags: [Tasks]
+      operationId: updateTask
+      summary: Update a planner task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TaskUpdate" }
+      responses:
+        "200":
+          description: Updated task
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+    delete:
+      tags: [Tasks]
+      operationId: deleteTask
+      summary: Delete a planner task
+      responses:
+        "204":
+          description: Deleted
+
+  /pomodoro-sessions:
+    get:
+      tags: [Pomodoro]
+      operationId: listPomodoroSessions
+      summary: List the current user's pomodoro session history
+      responses:
+        "200":
+          description: Pomodoro sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PomodoroSession" }
+    post:
+      tags: [Pomodoro]
+      operationId: createPomodoroSession
+      summary: Log a completed pomodoro focus/break session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PomodoroSessionInput" }
+      responses:
+        "201":
+          description: Created session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PomodoroSession" }
+
+  /analytics/summary:
+    get:
+      tags: [Analytics]
+      operationId: getAnalyticsSummary
+      summary: Get the current user's progress analytics
+      responses:
+        "200":
+          description: Analytics summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnalyticsSummary" }
+
+  /leaderboard:
+    get:
+      tags: [Gamification]
+      operationId: getLeaderboard
+      summary: Get the XP leaderboard
+      responses:
+        "200":
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/LeaderboardEntry" }
+
+  /achievements:
+    get:
+      tags: [Gamification]
+      operationId: listAchievements
+      summary: List all achievements with earned status for the current user
+      responses:
+        "200":
+          description: Achievements
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Achievement" }
+
+  /admin/stats:
+    get:
+      tags: [Admin]
+      operationId: getAdminStats
+      summary: Get platform-wide statistics (admin only)
+      responses:
+        "200":
+          description: Stats
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminStats" }
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /admin/users:
+    get:
+      tags: [Admin]
+      operationId: listAdminUsers
+      summary: List all users (admin only)
+      responses:
+        "200":
+          description: Users
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AdminUser" }
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /admin/users/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      tags: [Admin]
+      operationId: updateAdminUser
+      summary: Update a user's role/ban status (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminUserUpdate" }
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminUser" }
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /admin/groups:
+    get:
+      tags: [Admin]
+      operationId: listAdminGroups
+      summary: List all groups for moderation (admin only)
+      responses:
+        "200":
+          description: Groups
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/StudyGroup" }
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /admin/groups/{id}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    delete:
+      tags: [Admin]
+      operationId: deleteAdminGroup
+      summary: Delete any group for moderation (admin only)
+      responses:
+        "204":
+          description: Deleted
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
 components:
+  parameters:
+    AuthorizationSessionHeader:
+      name: Authorization
+      in: header
+      required: false
+      description: Opaque session token — `Bearer <sid>`.
+      schema:
+        type: string
+    SessionCookie:
+      name: sid
+      in: cookie
+      required: false
+      description: Browser session cookie.
+      schema:
+        type: string
+    GroupId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer }
+
   schemas:
     HealthStatus:
       type: object
@@ -34,3 +732,322 @@ components:
       required:
         - status
 
+    AuthUser:
+      type: object
+      required: [id, email, firstName, lastName, profileImageUrl]
+      properties:
+        id: { type: string }
+        email: { type: [string, 'null'], format: email }
+        firstName: { type: [string, 'null'] }
+        lastName: { type: [string, 'null'] }
+        profileImageUrl: { type: [string, 'null'] }
+    AuthUserEnvelope:
+      type: object
+      required: [user]
+      properties:
+        user:
+          oneOf:
+            - $ref: '#/components/schemas/AuthUser'
+            - type: 'null'
+    MobileTokenExchangeRequest:
+      type: object
+      required: [code, code_verifier, redirect_uri, state]
+      properties:
+        code: { type: string, minLength: 1 }
+        code_verifier: { type: string, minLength: 1 }
+        redirect_uri: { type: string, minLength: 1, format: uri }
+        state: { type: string, minLength: 1 }
+        nonce: { type: string, minLength: 1 }
+    MobileTokenExchangeSuccess:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string }
+    LogoutSuccess:
+      type: object
+      required: [success]
+      properties:
+        success: { type: boolean, const: true }
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+
+    Difficulty:
+      type: string
+      enum: [beginner, intermediate, advanced]
+    Privacy:
+      type: string
+      enum: [public, private, invite_only]
+
+    Profile:
+      type: object
+      required:
+        [
+          userId, fullName, profileImageUrl, college, course, academicYear,
+          skills, studyGoals, sessionsAttended, xp, streakDays, isAdmin, isBanned, createdAt
+        ]
+      properties:
+        userId: { type: string }
+        fullName: { type: [string, 'null'] }
+        profileImageUrl: { type: [string, 'null'] }
+        college: { type: [string, 'null'] }
+        course: { type: [string, 'null'] }
+        academicYear: { type: [string, 'null'] }
+        skills:
+          type: array
+          items: { type: string }
+        studyGoals: { type: [string, 'null'] }
+        sessionsAttended: { type: integer }
+        xp: { type: integer }
+        streakDays: { type: integer }
+        isAdmin: { type: boolean }
+        isBanned: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    ProfileUpdate:
+      type: object
+      properties:
+        fullName: { type: string }
+        college: { type: string }
+        course: { type: string }
+        academicYear: { type: string }
+        skills:
+          type: array
+          items: { type: string }
+        studyGoals: { type: string }
+
+    StudyGroup:
+      type: object
+      required:
+        [
+          id, name, description, subject, difficulty, maxParticipants, schedule,
+          privacy, bannerColor, ownerId, ownerName, memberCount, createdAt, isMember
+        ]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        description: { type: string }
+        subject: { type: string }
+        difficulty: { $ref: "#/components/schemas/Difficulty" }
+        maxParticipants: { type: integer }
+        schedule: { type: string }
+        privacy: { $ref: "#/components/schemas/Privacy" }
+        bannerColor: { type: string }
+        ownerId: { type: string }
+        ownerName: { type: [string, 'null'] }
+        memberCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        isMember: { type: boolean }
+    StudyGroupInput:
+      type: object
+      required: [name, description, subject, difficulty, maxParticipants, schedule, privacy]
+      properties:
+        name: { type: string, minLength: 1 }
+        description: { type: string }
+        subject: { type: string, minLength: 1 }
+        difficulty: { $ref: "#/components/schemas/Difficulty" }
+        maxParticipants: { type: integer, minimum: 2 }
+        schedule: { type: string }
+        privacy: { $ref: "#/components/schemas/Privacy" }
+        bannerColor: { type: string }
+    StudyGroupUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 1 }
+        description: { type: string }
+        subject: { type: string }
+        difficulty: { $ref: "#/components/schemas/Difficulty" }
+        maxParticipants: { type: integer, minimum: 2 }
+        schedule: { type: string }
+        privacy: { $ref: "#/components/schemas/Privacy" }
+        bannerColor: { type: string }
+
+    GroupMember:
+      type: object
+      required: [groupId, userId, fullName, profileImageUrl, role, joinedAt]
+      properties:
+        groupId: { type: integer }
+        userId: { type: string }
+        fullName: { type: [string, 'null'] }
+        profileImageUrl: { type: [string, 'null'] }
+        role: { type: string, enum: [owner, member] }
+        joinedAt: { type: string, format: date-time }
+
+    Message:
+      type: object
+      required: [id, groupId, userId, fullName, profileImageUrl, content, createdAt]
+      properties:
+        id: { type: integer }
+        groupId: { type: integer }
+        userId: { type: string }
+        fullName: { type: [string, 'null'] }
+        profileImageUrl: { type: [string, 'null'] }
+        content: { type: string }
+        createdAt: { type: string, format: date-time }
+    MessageInput:
+      type: object
+      required: [content]
+      properties:
+        content: { type: string, minLength: 1 }
+
+    Resource:
+      type: object
+      required: [id, groupId, userId, fullName, title, type, url, subject, createdAt]
+      properties:
+        id: { type: integer }
+        groupId: { type: integer }
+        userId: { type: string }
+        fullName: { type: [string, 'null'] }
+        title: { type: string }
+        type: { type: string, enum: [link, note, file] }
+        url: { type: [string, 'null'] }
+        content: { type: [string, 'null'] }
+        subject: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+    ResourceInput:
+      type: object
+      required: [title, type]
+      properties:
+        title: { type: string, minLength: 1 }
+        type: { type: string, enum: [link, note, file] }
+        url: { type: string }
+        content: { type: string }
+        subject: { type: string }
+
+    Task:
+      type: object
+      required: [id, userId, title, description, dueDate, priority, timeframe, completed, createdAt]
+      properties:
+        id: { type: integer }
+        userId: { type: string }
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        dueDate: { type: [string, 'null'], format: date }
+        priority: { type: string, enum: [low, medium, high] }
+        timeframe: { type: string, enum: [daily, weekly] }
+        completed: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    TaskInput:
+      type: object
+      required: [title, priority, timeframe]
+      properties:
+        title: { type: string, minLength: 1 }
+        description: { type: string }
+        dueDate: { type: string, format: date }
+        priority: { type: string, enum: [low, medium, high] }
+        timeframe: { type: string, enum: [daily, weekly] }
+    TaskUpdate:
+      type: object
+      properties:
+        title: { type: string, minLength: 1 }
+        description: { type: string }
+        dueDate: { type: string, format: date }
+        priority: { type: string, enum: [low, medium, high] }
+        timeframe: { type: string, enum: [daily, weekly] }
+        completed: { type: boolean }
+
+    PomodoroSession:
+      type: object
+      required: [id, userId, durationMinutes, sessionType, completedAt]
+      properties:
+        id: { type: integer }
+        userId: { type: string }
+        durationMinutes: { type: integer }
+        sessionType: { type: string, enum: [focus, break] }
+        completedAt: { type: string, format: date-time }
+    PomodoroSessionInput:
+      type: object
+      required: [durationMinutes, sessionType]
+      properties:
+        durationMinutes: { type: integer, minimum: 1 }
+        sessionType: { type: string, enum: [focus, break] }
+
+    StudySession:
+      type: object
+      required: [id, groupId, userId, fullName, startedAt, endedAt]
+      properties:
+        id: { type: integer }
+        groupId: { type: integer }
+        userId: { type: string }
+        fullName: { type: [string, 'null'] }
+        startedAt: { type: string, format: date-time }
+        endedAt: { type: [string, 'null'], format: date-time }
+
+    AnalyticsSummary:
+      type: object
+      required:
+        [
+          totalHoursStudied, sessionsAttended, subjectsCovered, goalsCompleted,
+          weeklyMinutes, monthlyMinutes, streakDays, xp
+        ]
+      properties:
+        totalHoursStudied: { type: number }
+        sessionsAttended: { type: integer }
+        subjectsCovered:
+          type: array
+          items: { type: string }
+        goalsCompleted: { type: integer }
+        weeklyMinutes:
+          type: array
+          items: { $ref: "#/components/schemas/DayMinutes" }
+        monthlyMinutes:
+          type: array
+          items: { $ref: "#/components/schemas/DayMinutes" }
+        streakDays: { type: integer }
+        xp: { type: integer }
+    DayMinutes:
+      type: object
+      required: [label, minutes]
+      properties:
+        label: { type: string }
+        minutes: { type: integer }
+
+    LeaderboardEntry:
+      type: object
+      required: [userId, fullName, profileImageUrl, xp, streakDays, rank]
+      properties:
+        userId: { type: string }
+        fullName: { type: [string, 'null'] }
+        profileImageUrl: { type: [string, 'null'] }
+        xp: { type: integer }
+        streakDays: { type: integer }
+        rank: { type: integer }
+
+    Achievement:
+      type: object
+      required: [id, code, title, description, earned, earnedAt]
+      properties:
+        id: { type: integer }
+        code: { type: string }
+        title: { type: string }
+        description: { type: string }
+        earned: { type: boolean }
+        earnedAt: { type: [string, 'null'], format: date-time }
+
+    AdminStats:
+      type: object
+      required: [totalUsers, totalGroups, totalSessions, totalMessages, activeToday]
+      properties:
+        totalUsers: { type: integer }
+        totalGroups: { type: integer }
+        totalSessions: { type: integer }
+        totalMessages: { type: integer }
+        activeToday: { type: integer }
+
+    AdminUser:
+      type: object
+      required: [userId, fullName, email, isAdmin, isBanned, xp, createdAt]
+      properties:
+        userId: { type: string }
+        fullName: { type: [string, 'null'] }
+        email: { type: [string, 'null'] }
+        isAdmin: { type: boolean }
+        isBanned: { type: boolean }
+        xp: { type: integer }
+        createdAt: { type: string, format: date-time }
+    AdminUserUpdate:
+      type: object
+      properties:
+        isAdmin: { type: boolean }
+        isBanned: { type: boolean }

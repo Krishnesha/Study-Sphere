@@ -1,0 +1,8 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "-D4K8ptKTXJKS19JwrSjJ"
+uri = "file://artifacts/studysphere/public/hero-image.png"
+type = "image"
+title = "Students collaborating in modern library"
